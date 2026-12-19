@@ -155,9 +155,13 @@ This project is not affiliated with or endorsed by Anthropic.
 
 ## License
 
-Code: [MIT](LICENSE). The data it downloads keeps its own licences (CC BY 4.0 for both sources).
+Code: [MIT](LICENSE).
+
+DCYFR is a trademark of Drew Gowan. This license covers the code only. Data
+downloaded by the software keeps its own license: the Anthropic Economic Index
+and the O*NET Database are both CC BY 4.0.
 
 ## About DCYFR
 
-`aei-audit` is maintained by **DCYFR Labs**. **DCYFR** is a trademark of Drew Gowan.
+`aei-audit` is maintained by **DCYFR Labs**.
 <https://www.dcyfr.ai>
