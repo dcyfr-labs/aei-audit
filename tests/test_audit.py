@@ -5,7 +5,9 @@ import math
 import pytest
 
 from aei_audit.audit import OUTPUT_COLUMNS, month_key, month_label, run_audit
-from tests.conftest import MAY, SOC
+from aei_audit.fetch import RELEASES
+from aei_audit.report import render
+from tests.conftest import APR, MAY, SOC, set_task
 
 
 def _run(files, **kw):
@@ -42,8 +44,8 @@ def test_zero_denominator_excluded_from_means(fixture_files):
     assert h.loc["4", "matched"]
     assert math.isnan(h.loc["4", "automation_share"])
     assert h.loc["4", "lean"] == "no_split"
-    # Mean over tasks with a share: 1 (0.8), 2 (0.3), 5 (A only -> 1.0); task 4 excluded.
-    assert res.summary["mean_auto_share"] == pytest.approx(round((0.8 + 0.3 + 1.0) / 3, 3))
+    # Mean over tasks with a share: 1 (0.8), 2 (0.3); 4 (zero denominator) and 5 (incomplete) excluded.
+    assert res.summary["mean_auto_share"] == pytest.approx(round((0.8 + 0.3) / 2, 3))
 
 
 def test_partial_bucket_sets_low_count_flag(fixture_files):
@@ -52,10 +54,73 @@ def test_partial_bucket_sets_low_count_flag(fixture_files):
     assert not h.loc["1", "low_count_flag"]
 
 
+def _report(files, **kw):
+    return render(_run(files, **kw), RELEASES["2026_10"], {}, [])
+
+
+@pytest.mark.parametrize(("a", "u"), [(66.67, None), (None, 66.67)])
+def test_incomplete_task_has_no_share(fixture_files, a, u):
+    set_task(fixture_files["claude_ai"], MAY, "5", a, u)
+    res, h = _head(fixture_files)
+    s = res.summary
+    assert h.loc["5", "matched"] and h.loc["5", "incomplete"]
+    assert math.isnan(h.loc["5", "automation_share"])  # not 0, not 1, no estimate
+    assert h.loc["5", "lean"] == "incomplete"
+    assert s["n_matched"] == 4 and s["n_incomplete"] == 1 and s["n_with_share"] == 2
+    assert s["mean_auto_share"] == pytest.approx(0.55)
+    assert s["n_automation_leaning"] == 1 and s["n_augmentation_leaning"] == 1
+    assert "5" not in {r["Task ID"] for r in s["top_automation"] + s["top_augmentation"]}
+    assert [(r["Task ID"], r["A"], r["U"]) for r in s["incomplete"]] == [("5", a, u)]
+    report = _report(fixture_files)
+    assert "incomplete, not in the means" in report and "66.67%" in report
+    assert "55.0% (2 tasks)" in report
+
+
+@pytest.mark.parametrize(("a", "u", "share"), [(95.0, None, 1.0), (100.0, None, 1.0), (None, 95.0, 0.0)])
+def test_one_bucket_at_95_or_more_keeps_its_share(fixture_files, a, u, share):
+    set_task(fixture_files["claude_ai"], MAY, "5", a, u)
+    res, h = _head(fixture_files)
+    assert not h.loc["5", "incomplete"]
+    assert h.loc["5", "automation_share"] == share
+    assert res.summary["n_incomplete"] == 0 and res.summary["n_with_share"] == 3
+    assert res.summary["mean_auto_share"] == pytest.approx(round((0.8 + 0.3 + share) / 3, 3))
+
+
+def test_every_matched_task_incomplete(fixture_files):
+    for task_id in ("1", "2", "4", "5"):
+        set_task(fixture_files["claude_ai"], MAY, task_id, 66.67, None)
+    res, _ = _head(fixture_files)
+    s = res.summary
+    assert s["n_matched"] == 4 and s["n_incomplete"] == 4 and s["n_with_share"] == 0
+    assert s["mean_auto_share"] is None and s["importance_weighted_auto_share"] is None
+    assert s["mean_drift"] is None and s["n_drift"] == 0
+    assert s["top_automation"] == [] and s["top_augmentation"] == []
+    assert "n/a (0 tasks)" in _report(fixture_files)
+
+
+def test_incomplete_task_excluded_from_drift(fixture_files):
+    set_task(fixture_files["claude_ai"], APR, "1", 70, None)
+    res, h = _head(fixture_files)
+    assert math.isnan(h.loc["1", "drift_apr_to_may"])
+    assert h.loc["1", "apr_incomplete"]
+    assert res.summary["mean_drift"] == pytest.approx(0.0) and res.summary["n_drift"] == 1
+
+
+def test_incomplete_api_task_excluded_from_api_mean(fixture_files):
+    set_task(fixture_files["1p_api"], MAY, "1", 85, None)
+    res, h = _head(fixture_files)
+    s = res.summary
+    assert math.isnan(h.loc["1", "api_share"]) and h.loc["1", "api_incomplete"]
+    assert s["n_api_matched"] == 3 and s["n_api_incomplete"] == 1 and s["n_api_with_share"] == 2
+    assert s["mean_api_share"] == pytest.approx((0.9 + 0.99) / 2)
+    assert [(r["Task ID"], r["A"], r["U"]) for r in s["api_incomplete"]] == [("1", 85.0, None)]
+    assert "94.5% (2 tasks)" in _report(fixture_files)
+
+
 def test_importance_weighting(fixture_files):
     res, _ = _head(fixture_files)
-    # 1: 0.8*4, 2: 0.3*2, 5: 1.0*1  over weights 4+2+1
-    expected = (0.8 * 4 + 0.3 * 2 + 1.0 * 1) / 7
+    # 1: 0.8*4, 2: 0.3*2  over weights 4+2; task 5 is incomplete and carries no weight
+    expected = (0.8 * 4 + 0.3 * 2) / 6
     assert res.summary["importance_weighted_auto_share"] == pytest.approx(round(expected, 3))
 
 

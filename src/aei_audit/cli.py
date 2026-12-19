@@ -131,7 +131,8 @@ def main(argv: list[str] | None = None) -> int:
     for soc, r in run.results.items():
         s = r.summary
         occ = (s["occupation_level"].get("claude_ai") or {}).get("automation_share")
-        print(f"{soc} {r.title}: {s['n_matched']}/{s['n_tasks']} tasks matched, task mean "
+        print(f"{soc} {r.title}: {s['n_matched']}/{s['n_tasks']} tasks matched, "
+              f"{s['n_with_share']} with a share, task mean "
               f"{s['mean_auto_share']}, imp-weighted {s['importance_weighted_auto_share']}, "
               f"occupation {occ}, API mean {s['mean_api_share']}")  # fmt: skip
     print(f"wrote {len(files)} files to {out}")

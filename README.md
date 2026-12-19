@@ -21,6 +21,8 @@ For each occupation it reports:
 - the 1P API share, shown next to the `claude_ai` figures and never blended into them
 - Anthropic's own occupation-level split and usage rank, for comparison
 - every task with no published cell, listed as unmatched (never dropped, never zero)
+- every matched task with one bucket missing and the other below 95%, listed as incomplete: its share
+  is unknown, so it is left out of the means, drift and rankings
 
 ## Read this first
 

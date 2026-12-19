@@ -38,6 +38,14 @@ def _write(path: Path, header: list[str], rows: list[list]) -> Path:
     return path
 
 
+def set_task(path: Path, month: str, task_id: str, a, u) -> None:
+    """Replace one GLOBAL task cell in a fixture CSV; ``None`` leaves that bucket out."""
+    with open(path, newline="") as fh:
+        header, *rows = list(csv.reader(fh))
+    kept = [r for r in rows if not (r[0] == month and r[2] == "GLOBAL" and r[4] == "onet" and r[-1] == task_id)]
+    _write(path, header, kept + _task(month, task_id, a, u))
+
+
 @pytest.fixture
 def fixture_files(tmp_path: Path) -> dict[str, Path]:
     # Tasks: 1 matched 80/20, 2 matched 30/70, 3 unmatched, 4 zero denominator, 5 partial (A only)

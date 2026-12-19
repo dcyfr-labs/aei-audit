@@ -22,6 +22,9 @@ CAVEATS = [
     "A task with no published cell is **unmatched**, not zero. AEI suppresses cells below its "
     "aggregation thresholds, so low coverage means little observed usage or suppression, and the "
     "data cannot tell the two apart.",
+    "A task is **incomplete** when only one of its two buckets is published and that one is below 95%. "
+    "Its automation share is unknown, so it counts as matched but is left out of every mean, drift "
+    "figure and ranking.",
     "Headline numbers are `claude_ai` (Claude chat and Cowork). The 1P API is shown separately and "
     "never blended: API traffic is mostly programmatic pipelines and reads as automation on almost "
     "every task.",
@@ -53,6 +56,15 @@ def _pct(x, nd: int = 1) -> str:
 
 def _signed(x) -> str:
     return "n/a" if x is None else f"{x * 100:+.1f} pts"
+
+
+def _tasks(n: int, total: int) -> str:
+    """How many tasks a mean rests on, shown only when it is not all the matched ones."""
+    return "" if n == total else f" ({n} task{'' if n == 1 else 's'})"
+
+
+def _bucket(x) -> str:
+    return "not published" if x is None else f"{x:.2f}%"
 
 
 def _md(text: str) -> str:
@@ -101,7 +113,8 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
       "matching; tasks without a published cell are listed as unmatched.")  # fmt: skip
     w("2. Automation share per task = A / (A + U), where A and U are "
       "`collaboration_bucket_automation_pct` and `collaboration_bucket_augmentation_pct`. Tasks "
-      "with A + U = 0 are excluded from means.")  # fmt: skip
+      "with A + U = 0 are excluded from means. So are **incomplete** tasks, where one bucket is missing "
+      "and the other is below 95: a missing bucket is not zero, so the share is unknown.")  # fmt: skip
     w("3. **Importance-weighted share** weights each matched task by its O\\*NET Importance (1–5), "
       "so a high share on a rarely important task does not dominate.")  # fmt: skip
     if cmp_:
@@ -120,14 +133,18 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
     for soc, r in run.results.items():
         s = r.summary
         occ = (s["occupation_level"].get("claude_ai") or {}).get("automation_share")
+        n = _tasks(s["n_with_share"], s["n_matched"])
         w(f"| {soc} | {_md(r.title)} | {s['n_tasks']} | {s['n_matched']} ({s['n_core_matched']}/{s['n_core']}) "
-          f"| {_pct(s['mean_auto_share'])} | {_pct(s['importance_weighted_auto_share'])} | {_pct(occ)} "
-          f"| {s['n_automation_leaning']}/{s['n_augmentation_leaning']} | {_signed(s['mean_drift'])} "
-          f"| {s['n_api_matched']} | {_pct(s['mean_api_share'])} |")  # fmt: skip
+          f"| {_pct(s['mean_auto_share'])}{n} | {_pct(s['importance_weighted_auto_share'])}{n} | {_pct(occ)} "
+          f"| {s['n_automation_leaning']}/{s['n_augmentation_leaning']} | {_signed(s['mean_drift'])}"
+          f"{_tasks(s['n_drift'], s['n_matched'])} "
+          f"| {s['n_api_matched']} | {_pct(s['mean_api_share'])}"
+          f"{_tasks(s['n_api_with_share'], s['n_api_matched'])} |")  # fmt: skip
     w("")
     w("*Matched (Core)*: tasks with a published cell, and matched Core tasks over all Core tasks. "
       "*Auto/Aug*: matched tasks leaning automation vs augmentation. *API*: `1p_api`, same month, "
-      "never blended into the other columns.")  # fmt: skip
+      "never blended into the other columns. *(n tasks)*: how many tasks a figure rests on, where that "
+      "differs from the matched count.")  # fmt: skip
     w("")
 
     w("## What the numbers do and do not say")
@@ -147,7 +164,7 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
             w("")
             w(f"**Occupation level:** {_pct(occ['automation_share'])} automation across all "
               f"conversations matched to this occupation, next to the {_pct(s['mean_auto_share'])} "
-              f"mean over its {s['n_matched']} published task rows. Usage share "
+              f"mean over {s['n_with_share']} of its {s['n_matched']} matched tasks. Usage share "
               f"{occ['usage_share_pct']}% of `claude_ai` conversations, rank "
               f"{occ['usage_rank']} of {occ['n_ranked_occupations']} occupations.")  # fmt: skip
         api_occ = s["occupation_level"].get("1p_api")
@@ -155,7 +172,8 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
             w("")
             api_line = (
                 f"**1P API** (separate, not blended): {s['n_api_matched']} tasks matched, mean "
-                f"{_pct(s['mean_api_share'])}; occupation level {_pct(api_occ['automation_share'])} automation."
+                f"{_pct(s['mean_api_share'])}{_tasks(s['n_api_with_share'], s['n_api_matched'])}; "
+                f"occupation level {_pct(api_occ['automation_share'])} automation."
             )
             w(api_line)
         w("")
@@ -172,6 +190,17 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
             for rec in rows:
                 w(f"| {rec['Task ID']} | {_md(rec['Task'])} | {_pct(rec['automation_share'], 0)} "
                   f"| {_imp(rec['importance'])} |")  # fmt: skip
+            w("")
+        for source, rows in (("claude_ai", s["incomplete"]), ("1p_api", s["api_incomplete"])):
+            if not rows:
+                continue
+            w(f"**Matched but incomplete, not in the means** (`{source}`)")
+            w("")
+            w("| Task ID | Task | Automation | Augmentation | Importance | Status |")
+            w("|---|---|---:|---:|---:|---|")
+            for rec in rows:
+                w(f"| {rec['Task ID']} | {_md(rec['Task'])} | {_bucket(rec['A'])} | {_bucket(rec['U'])} "
+                  f"| {_imp(rec['importance'])} | incomplete, not in the means |")  # fmt: skip
             w("")
         if s["unmatched"]:
             w(f"**Unmatched** ({len(s['unmatched'])} tasks, no published cell; not zero), by Importance")
