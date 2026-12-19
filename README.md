@@ -20,7 +20,10 @@ For each occupation it reports:
 - month-over-month drift between the two monthly snapshots in the release
 - the 1P API share, shown next to the `claude_ai` figures and never blended into them
 - Anthropic's own occupation-level split and usage rank, for comparison
-- every task with no published cell, listed as unmatched (never dropped, never zero)
+- every task with no published automation or augmentation value, listed as unmatched (never dropped,
+  never zero), saying whether it has a row without that split or no row at all
+- every matched task with one bucket missing and the other below 95%, listed as incomplete: its share
+  is unknown, so it is left out of the means, drift and rankings
 
 ## Read this first
 
@@ -29,9 +32,9 @@ AI performs a task well on its own, and not career advice.
 
 - The counts are of **conversations matched to tasks**, not of workers. "Conversations matched
   to penetration-testing tasks" is accurate. "Penetration testers use Claude" is not.
-- A task with no published cell is unmatched. AEI suppresses cells below its aggregation
-  thresholds, so a gap means little observed usage or suppression, and the data cannot tell
-  which.
+- A task with no published automation or augmentation value is unmatched. AEI suppresses cells
+  below its aggregation thresholds, so a gap means little observed usage or suppression, and the
+  data cannot tell which.
 - Task IDs are matched exactly. There is no fuzzy matching of task text.
 - `claude_ai` (Claude chat and Cowork) and the 1P API are different populations. API traffic is
   mostly programmatic and reads as automation on almost every task, so the two are reported
@@ -50,18 +53,18 @@ pipx install git+https://github.com/dcyfr-labs/aei-audit
 aei-audit --soc 15-1212 --soc 15-1299.05 --out aei-audit-out
 ```
 
-The first run downloads about 300 MB (AEI `claude_ai` and 1P API files, plus three O\*NET CSVs)
-into `~/.cache/aei-audit` (or `$XDG_CACHE_HOME/aei-audit`). Later runs read the cache and take a
+The first run downloads about 2.1 GB for the default release (AEI `claude_ai` and 1P API files,
+plus three O\*NET CSVs; about 300 MB with `--release 2026_06_26`) into `~/.cache/aei-audit` (or `$XDG_CACHE_HOME/aei-audit`). Later runs read the cache and take a
 couple of seconds. With no `--soc`, it audits four security and programming occupations as a
 demo.
 
 | Option | Meaning |
 |---|---|
 | `--soc CODE` | O\*NET-SOC code, repeatable. `15-1212` is read as `15-1212.00`. |
-| `--release KEY` | AEI release folder. Default `2026_06_26`. |
+| `--release KEY` | AEI release. Default `2026_10` (data through October 2026); `2026_06_26` also works. |
 | `--month YYYY-MM` | Headline month. Default: the latest in the release. |
 | `--compare-month YYYY-MM` | Drift baseline. Default: the month before the headline month. |
-| `--no-api` | Skip the 1P API file (saves about 77 MB). |
+| `--no-api` | Skip the 1P API file (saves 77 to 155 MB, by release). |
 | `--refresh` | Download again even if cached. |
 | `--write-filtered` | Also write the global level-0 AEI task rows used for the join. |
 | `--cache-dir PATH` | Cache location. |
@@ -98,8 +101,15 @@ reproducible, file-based output with every unmatched task listed.
 
 ## Supported releases
 
-`2026_06_26` (v6, monthly snapshots for April and May 2026). Earlier releases use a different
-schema and are refused with an explicit message rather than parsed wrongly.
+- `2026_10` (folder `v1.0`, snapshot 2026-12-01): monthly data from April 2024 through October 2026.
+  April and May 2026 were rebuilt, so they differ from the June release. From October 2026,
+  `claude_ai` samples chat and Cowork together. Its tasks are mapped with O\*NET 30.2 and joined here
+  by Task ID against O\*NET 31.0, so a task whose ID changed shows as unmatched. The `claude_ai`
+  file is about 1.9 GB and is read in chunks.
+- `2026_06_26` (v6, monthly snapshots for April and May 2026).
+
+Earlier releases use a different schema and are refused with an explicit message rather than
+parsed wrongly.
 
 ## Development
 
@@ -115,6 +125,9 @@ uv venv && uv pip install -e '.[dev]'
 run).
 
 ## Sources and citation
+
+**Anthropic Economic Index**, release `release-2026-10` (v1.0, snapshot 2026-12-01), data through
+2026-10-31. Documentation: <https://huggingface.co/datasets/Anthropic/EconomicIndex/blob/main/v1.0/README.md>.
 
 **Anthropic Economic Index**, release `2026_06_26`, published 2026-06-26.
 Dataset: <https://huggingface.co/datasets/Anthropic/EconomicIndex>.

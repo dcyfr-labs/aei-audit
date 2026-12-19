@@ -38,14 +38,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--soc", action="append", type=_soc, metavar="CODE",
                    help="O*NET-SOC code, repeatable (default: "
                         + ", ".join(DEFAULT_SOCS) + ")")  # fmt: skip
-    p.add_argument("--release", default="2026_06_26", help="AEI release key (default: %(default)s)")
+    p.add_argument("--release", default=fetch.DEFAULT_RELEASE, help="AEI release key (default: %(default)s)")
     p.add_argument("--month", help="headline month YYYY-MM (default: latest in the release)")
     p.add_argument("--compare-month", help="drift baseline YYYY-MM (default: the month before --month)")
     p.add_argument("--out", type=Path, default=Path("aei-audit-out"), help="output directory (default: %(default)s)")
     p.add_argument(
         "--cache-dir", type=Path, default=None, help=f"download cache (default: {fetch.default_cache_dir()})"
     )
-    p.add_argument("--no-api", action="store_true", help="skip the 1P API file (77 MB)")
+    p.add_argument("--no-api", action="store_true", help="skip the 1P API file (77 to 155 MB, by release)")
     p.add_argument("--refresh", action="store_true", help="re-download cached files")
     p.add_argument("--write-filtered", action="store_true",
                    help="also write the filtered global O*NET level-0 AEI rows (large)")  # fmt: skip
@@ -131,7 +131,8 @@ def main(argv: list[str] | None = None) -> int:
     for soc, r in run.results.items():
         s = r.summary
         occ = (s["occupation_level"].get("claude_ai") or {}).get("automation_share")
-        print(f"{soc} {r.title}: {s['n_matched']}/{s['n_tasks']} tasks matched, task mean "
+        print(f"{soc} {r.title}: {s['n_matched']}/{s['n_tasks']} tasks matched, "
+              f"{s['n_with_share']} with a share, task mean "
               f"{s['mean_auto_share']}, imp-weighted {s['importance_weighted_auto_share']}, "
               f"occupation {occ}, API mean {s['mean_api_share']}")  # fmt: skip
     print(f"wrote {len(files)} files to {out}")

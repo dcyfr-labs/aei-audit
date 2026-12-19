@@ -4,7 +4,7 @@
 
 ## Stack
 
-- Python 3.11 or newer (`requires-python = ">=3.11"`; CI runs 3.11 and 3.12). Version `0.1.0` (`src/aei_audit/__init__.py`).
+- Python 3.11 or newer (`requires-python = ">=3.11"`; CI runs 3.11 and 3.12). Version `0.2.0` (`src/aei_audit/__init__.py`).
 - Runtime dependencies: `pandas>=2.2`, `numpy>=1.26`, `requests>=2.31`. Dev: `pytest>=8`, `ruff>=0.6`.
 - setuptools build, `src/` layout, console script `aei-audit = aei_audit.cli:main`. MIT.
 

@@ -4,6 +4,8 @@ Rules this module holds to:
 
 * Join on O*NET Task ID only. A task with no AEI cell is kept and reported as unmatched; it is
   never dropped, fuzzy-matched or treated as zero (AEI suppresses cells below its thresholds).
+* A missing bucket is not zero either. With one bucket missing and the other below 95, the share is
+  unknown: the task stays matched, is marked ``incomplete`` and is left out of every share figure.
 * ``claude_ai`` and ``1p_api`` are computed separately and never blended.
 * The occupation-level split (``category_name=soc_occupation``) is reported next to, not instead
   of, the mean over published task rows: AEI computes it on all classified conversations.
@@ -32,37 +34,57 @@ TASK_METRICS = {
 
 OUTPUT_COLUMNS = [
     "O*NET-SOC Code", "Title", "Task ID", "Task", "Task Type", "importance", "freq_cat_mean",
-    "source", "month", "matched", "usage_share_pct", "A", "U", "automation_share", "lean",
-    "low_count_flag", "ai_autonomy_mean", "human_only_time_mean", "human_with_ai_time_mean",
+    "source", "month", "matched", "row_published", "usage_share_pct", "A", "U", "automation_share", "lean",
+    "low_count_flag", "incomplete", "ai_autonomy_mean", "human_only_time_mean", "human_with_ai_time_mean",
     "use_case_work_pct",
 ]  # fmt: skip
 
 TOP_N = 5
 
+# Published buckets sum to ~100. Below this, a missing or short bucket cannot be read as zero.
+FULL_SPLIT_PCT = 95
+
 
 # --------------------------------------------------------------------------- loading
 
 
-def load_aei(path: Path, source: str) -> pd.DataFrame:
-    """Global rows only: O*NET tasks (level 0) and SOC occupations (level 0)."""
-    df = pd.read_csv(
+def load_aei(path: Path, source: str, *, chunksize: int = 2_000_000) -> pd.DataFrame:
+    """Global rows only: O*NET tasks (level 0) and SOC occupations (level 0).
+
+    Read in chunks so the multi-gigabyte ``claude_ai`` file of newer releases never sits in memory whole.
+    """
+    reader = pd.read_csv(
         path,
         dtype={"node_external_id": str, "date_start": str, "geo_id": str, "category_name": str},
         usecols=["date_start", "geo_id", "category_name", "hierarchy_level", "metric_id", "value",
                  "node_name", "node_external_id"],
+        chunksize=chunksize,
     )  # fmt: skip
-    keep = (df.geo_id == "GLOBAL") & (df.hierarchy_level == 0) & df.category_name.isin(["onet", "soc_occupation"])
-    df = df.loc[keep].copy()
+    parts = []
+    for chunk in reader:
+        keep = (
+            (chunk.geo_id == "GLOBAL")
+            & (pd.to_numeric(chunk.hierarchy_level, errors="coerce") == 0)
+            & chunk.category_name.isin(["onet", "soc_occupation"])
+        )
+        parts.append(chunk.loc[keep])
+    df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+    df["hierarchy_level"] = 0
+    df["date_start"] = df["date_start"].str[:10]
     df["source"] = source
     return df
 
 
 def task_pivot(aei: pd.DataFrame) -> pd.DataFrame:
-    """One row per (source, month, Task ID) with the task metrics as columns."""
-    rows = aei[(aei.category_name == "onet") & aei.metric_id.isin(list(TASK_METRICS))]
-    piv = rows.pivot_table(
-        index=["source", "date_start", "node_external_id"], columns="metric_id", values="value"
-    ).reset_index()
+    """One row per published (source, month, Task ID) with the task metrics as columns.
+
+    A task published with none of those metrics keeps its row, so it can be told from an absent one.
+    """
+    keys = ["source", "date_start", "node_external_id"]
+    onet = aei[aei.category_name == "onet"]
+    rows = onet[onet.metric_id.isin(list(TASK_METRICS))]
+    piv = rows.pivot_table(index=keys, columns="metric_id", values="value").reset_index()
+    piv = onet[keys].dropna().drop_duplicates().merge(piv, on=keys, how="left")
     piv = piv.rename(columns=TASK_METRICS)
     for col in TASK_METRICS.values():
         if col not in piv.columns:
@@ -122,19 +144,21 @@ def short_month(month: str) -> str:
 
 
 def add_shares(m: pd.DataFrame) -> pd.DataFrame:
-    """automation_share = A / (A + U); NaN when unmatched or when A + U is zero."""
+    """automation_share = A / (A + U); NaN when unmatched, incomplete or when A + U is zero."""
     m = m.copy()
     m["matched"] = m.A.notna() | m.U.notna()
     denom = m.A.fillna(0) + m.U.fillna(0)
+    m["incomplete"] = (m.A.isna() != m.U.isna()) & (denom < FULL_SPLIT_PCT)
+    known = (denom > 0) & ~m.incomplete
     with np.errstate(invalid="ignore", divide="ignore"):
-        m["automation_share"] = np.where(denom > 0, m.A.fillna(0) / denom.where(denom > 0), np.nan)
+        m["automation_share"] = np.where(known, m.A.fillna(0) / denom.where(known), np.nan)
     m["lean"] = np.select(
-        [m.automation_share > 0.5, m.automation_share < 0.5, m.automation_share == 0.5, m.matched],
-        ["automation", "augmentation", "tie", "no_split"],
+        [m.automation_share > 0.5, m.automation_share < 0.5, m.automation_share == 0.5, m.incomplete, m.matched],
+        ["automation", "augmentation", "tie", "incomplete", "no_split"],
         default="unmatched",
     )
     # Published buckets sum to ~100; a partial sum means one bucket was suppressed.
-    m["low_count_flag"] = denom.between(0.01, 95)
+    m["low_count_flag"] = denom.between(0.01, FULL_SPLIT_PCT)
     return m
 
 
@@ -160,6 +184,8 @@ def occupation_split(aei: pd.DataFrame, soc: str, source: str, month: str) -> di
         "automation_share": round(float(share), 4) if share is not None else None,
         "usage_share_pct": _num(pct),
         "usage_rank": int(ranked[soc]) if soc in ranked.index else None,
+        # Published usage shares are rounded, so many occupations can share a rank (1 = not tied).
+        "n_tied_at_rank": int((ranked == ranked[soc]).sum()) if soc in ranked.index else None,
         "n_ranked_occupations": int(ranked.size),
     }
 
@@ -216,49 +242,61 @@ def audit_soc(
             p = piv[(piv.source == src) & (piv.date_start == mo)]
             mm = t.merge(p.drop(columns=["source", "date_start"]), left_on="Task ID",
                          right_on="node_external_id", how="left")  # fmt: skip
+            mm["row_published"] = mm.node_external_id.notna()
             mm["source"] = src
             mm["month"] = mo
             frames.append(mm)
     detail = add_shares(pd.concat(frames, ignore_index=True))
     detail = detail[OUTPUT_COLUMNS].sort_values(["source", "month", "automation_share"], ascending=[True, True, False])
 
-    def share_by_task(src: str, mo: str | None) -> pd.Series:
-        if mo is None or src not in sources:
-            return pd.Series(dtype=float)
-        sel = detail[(detail.source == src) & (detail.month == mo)]
-        return sel.set_index("Task ID").automation_share
+    def by_task(src: str, mo: str | None) -> pd.DataFrame:
+        return detail[(detail.source == src) & (detail.month == mo)].set_index("Task ID")
 
     head = detail[(detail.source == "claude_ai") & (detail.month == month)].copy()
-    prev_col = f"{short_month(compare_month)}_share" if compare_month else "compare_share"
+    prev = short_month(compare_month) if compare_month else "compare"
+    prev_col = f"{prev}_share"
     drift_col = f"drift_{short_month(compare_month)}_to_{short_month(month)}" if compare_month else "drift"
-    head[prev_col] = head["Task ID"].map(share_by_task("claude_ai", compare_month))
-    head["api_share"] = head["Task ID"].map(share_by_task("1p_api", month))
+    api = by_task("1p_api", month)
+    for prefix, other in ((prev, by_task("claude_ai", compare_month)), ("api", api)):
+        head[f"{prefix}_share"] = head["Task ID"].map(other.automation_share)
+        head[f"{prefix}_incomplete"] = head["Task ID"].isin(other.index[other.incomplete])
     head[drift_col] = head.automation_share - head[prev_col]
 
     matched = head[head.matched]
     w = matched.dropna(subset=["automation_share", "importance"])
+    ranked = matched.dropna(subset=["automation_share"])
+    api_rows = api.reset_index()
     rec_cols = ["Task ID", "Task", "automation_share", "importance"]
+    incomplete_cols = ["Task ID", "Task", "A", "U", "importance"]
     summary = {
         "title": title,
         "n_tasks": len(head),
         "n_matched": int(head.matched.sum()),
+        "n_with_share": len(ranked),
+        "n_incomplete": int(head.incomplete.sum()),
+        "n_unmatched_with_row": int((head.row_published & ~head.matched).sum()),
         "n_core": int((head["Task Type"] == "Core").sum()),
         "n_core_matched": int(((head["Task Type"] == "Core") & head.matched).sum()),
-        "mean_auto_share": _round(matched.automation_share.mean()) if len(matched) else None,
+        "mean_auto_share": _round(matched.automation_share.mean()),
         "importance_weighted_auto_share": (
             _round((w.automation_share * w.importance).sum() / w.importance.sum()) if len(w) else None
         ),
         "n_automation_leaning": int((matched.lean == "automation").sum()),
         "n_augmentation_leaning": int((matched.lean == "augmentation").sum()),
         "mean_drift": _round(head[drift_col].mean()) if head[drift_col].notna().any() else None,
-        "n_api_matched": int(head.api_share.notna().sum()),
+        "n_drift": int(head[drift_col].notna().sum()),
+        "n_api_matched": int((head.api_share.notna() | head.api_incomplete).sum()),
+        "n_api_with_share": int(head.api_share.notna().sum()),
+        "n_api_incomplete": int(head.api_incomplete.sum()),
         "mean_api_share": _round(head.api_share.mean()) if head.api_share.notna().any() else None,
         "occupation_level": {src: occupation_split(aei, soc, src, month) for src in sources},
-        "top_automation": _records(matched.nlargest(TOP_N, "automation_share"), rec_cols),
-        "top_augmentation": _records(matched.nsmallest(TOP_N, "automation_share"), rec_cols),
+        "top_automation": _records(ranked.nlargest(TOP_N, "automation_share"), rec_cols),
+        "top_augmentation": _records(ranked.nsmallest(TOP_N, "automation_share"), rec_cols),
+        "incomplete": _records(matched[matched.incomplete], incomplete_cols),
+        "api_incomplete": _records(api_rows[api_rows.incomplete], incomplete_cols),
         "unmatched": _records(
             head[~head.matched].sort_values("importance", ascending=False),
-            ["Task ID", "Task", "Task Type", "importance"],
+            ["Task ID", "Task", "Task Type", "importance", "row_published"],
         ),
     }
     return SocResult(soc=soc, title=title, detail=detail, headline=head, summary=summary)
