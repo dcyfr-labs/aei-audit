@@ -19,7 +19,8 @@ CAVEATS = [
     FRAMING,
     'Counts are of *conversations matched to tasks*, not of workers. "Conversations matched to '
     'penetration-testing tasks" is accurate; "penetration testers use Claude" is not.',
-    "A task with no published cell is **unmatched**, not zero. AEI suppresses cells below its "
+    "A task with no published automation or augmentation value is **unmatched**, not zero. It may have "
+    "no published row at all, or a row published without that split. AEI suppresses cells below its "
     "aggregation thresholds, so low coverage means little observed usage or suppression, and the "
     "data cannot tell the two apart.",
     "A task is **incomplete** when only one of its two buckets is published and that one is below 95%. "
@@ -34,13 +35,22 @@ CAVEATS = [
     "Month-over-month drift covers two monthly snapshots; treat small moves as noise.",
 ]
 
-CITATION = """@online{anthropic2026aeiv6,
+# BibTeX per release key. Each release is cited the way its publisher asks.
+CITATIONS = {
+    "2026_10": """@misc{aei-release-2026-10-v1.0,
+  author = {Anthropic},
+  title = {Anthropic Economic Index data (release-2026-10, v1.0)},
+  year = {2026},
+  url = {https://www.anthropic.com/economic-index},
+}""",
+    "2026_06_26": """@online{anthropic2026aeiv6,
   author = {Maxim Massenkoff and Eva Lyubich and Szymon Sacher and Zoe Hitzig and Shaoyi Zhang and Ryan Heller and Peter McCrory},
   title = {Anthropic Economic Index report: Cadences},
   date = {2026-06-26},
   year = {2026},
   url = {https://www.anthropic.com/research/economic-index-june-2026-report}
-}"""
+}""",
+}
 
 ONET_ATTRIBUTION = (
     "This report includes information from the O\\*NET {v} Database by the U.S. Department of "
@@ -110,7 +120,7 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
     w("")
     w("1. Every official O\\*NET task statement for each occupation is joined to AEI rows with "
       "`geo_id=GLOBAL`, `category_name=onet`, `hierarchy_level=0` by **Task ID** only. No fuzzy "
-      "matching; tasks without a published cell are listed as unmatched.")  # fmt: skip
+      "matching; tasks without a published automation or augmentation value are listed as unmatched.")  # fmt: skip
     w("2. Automation share per task = A / (A + U), where A and U are "
       "`collaboration_bucket_automation_pct` and `collaboration_bucket_augmentation_pct`. Tasks "
       "with A + U = 0 are excluded from means. So are **incomplete** tasks, where one bucket is missing "
@@ -120,7 +130,8 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
     if cmp_:
         w(f"4. **Drift** = {mon} share minus {cmp_} share for the same task (`claude_ai`).")
     w("5. The **occupation-level split** comes from the `soc_occupation` rows for the same month; "
-      "usage rank is by `pct` among all occupations published that month.")  # fmt: skip
+      "usage rank is by `pct` among all occupations published that month. `pct` is published rounded, "
+      "so occupations can tie; a tied rank is the top of its tie.")  # fmt: skip
     w("6. `low_count_flag` marks rows whose A + U falls short of ~100, a sign one bucket was "
       "suppressed.")  # fmt: skip
     w("")
@@ -141,7 +152,7 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
           f"| {s['n_api_matched']} | {_pct(s['mean_api_share'])}"
           f"{_tasks(s['n_api_with_share'], s['n_api_matched'])} |")  # fmt: skip
     w("")
-    w("*Matched (Core)*: tasks with a published cell, and matched Core tasks over all Core tasks. "
+    w("*Matched (Core)*: tasks with a published automation or augmentation value, and matched Core tasks over all Core tasks. "
       "*Auto/Aug*: matched tasks leaning automation vs augmentation. *API*: `1p_api`, same month, "
       "never blended into the other columns. *(n tasks)*: how many tasks a figure rests on, where that "
       "differs from the matched count.")  # fmt: skip
@@ -158,15 +169,18 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
         w(f"## {soc} {r.title}")
         w("")
         w(f"**Coverage:** {s['n_matched']} of {s['n_tasks']} O\\*NET tasks have a published "
-          f"`claude_ai` cell for {mon} ({s['n_core_matched']} of {s['n_core']} Core tasks).")  # fmt: skip
+          f"`claude_ai` automation or augmentation value for {mon} ({s['n_core_matched']} of {s['n_core']} "
+          "Core tasks).")  # fmt: skip
         occ = s["occupation_level"].get("claude_ai")
         if occ:
+            tied = occ["n_tied_at_rank"] or 0
+            tie = f" (tied: {tied} occupations share this rank)" if tied > 1 else ""
             w("")
             w(f"**Occupation level:** {_pct(occ['automation_share'])} automation across all "
               f"conversations matched to this occupation, next to the {_pct(s['mean_auto_share'])} "
               f"mean over {s['n_with_share']} of its {s['n_matched']} matched tasks. Usage share "
               f"{occ['usage_share_pct']}% of `claude_ai` conversations, rank "
-              f"{occ['usage_rank']} of {occ['n_ranked_occupations']} occupations.")  # fmt: skip
+              f"{occ['usage_rank']} of {occ['n_ranked_occupations']} occupations{tie}.")  # fmt: skip
         api_occ = s["occupation_level"].get("1p_api")
         if api_occ and api_occ.get("automation_share") is not None:
             w("")
@@ -203,12 +217,16 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
                   f"| {_imp(rec['importance'])} | incomplete, not in the means |")  # fmt: skip
             w("")
         if s["unmatched"]:
-            w(f"**Unmatched** ({len(s['unmatched'])} tasks, no published cell; not zero), by Importance")
+            w(
+                f"**Unmatched** ({len(s['unmatched'])} tasks, no automation or augmentation value published; not zero), by Importance"
+            )
             w("")
-            w("| Task ID | Task | Type | Importance |")
-            w("|---|---|---|---:|")
+            w("| Task ID | Task | Type | Importance | Published |")
+            w("|---|---|---|---:|---|")
             for rec in s["unmatched"]:
-                w(f"| {rec['Task ID']} | {_md(rec['Task'])} | {rec['Task Type']} | {_imp(rec['importance'])} |")
+                status = "row published without a split" if rec["row_published"] else "no published row"
+                w(f"| {rec['Task ID']} | {_md(rec['Task'])} | {rec['Task Type']} | {_imp(rec['importance'])} "
+                  f"| {status} |")  # fmt: skip
             w("")
 
     w("## Files")
@@ -221,7 +239,7 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
     w("AEI data © Anthropic, CC BY 4.0. Cite as:")
     w("")
     w("```bibtex")
-    w(CITATION)
+    w(CITATIONS[release.key])
     w("```")
     w("")
     w(ONET_ATTRIBUTION.format(v=ONET_VERSION))

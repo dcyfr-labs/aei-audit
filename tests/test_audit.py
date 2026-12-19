@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import csv
 import math
 
 import pytest
 
 from aei_audit.audit import OUTPUT_COLUMNS, month_key, month_label, run_audit
 from aei_audit.fetch import RELEASES
-from aei_audit.report import render
+from aei_audit.report import CITATIONS, render
 from tests.conftest import APR, MAY, SOC, set_task
 
 
@@ -115,6 +116,59 @@ def test_incomplete_api_task_excluded_from_api_mean(fixture_files):
     assert s["mean_api_share"] == pytest.approx((0.9 + 0.99) / 2)
     assert [(r["Task ID"], r["A"], r["U"]) for r in s["api_incomplete"]] == [("1", 85.0, None)]
     assert "94.5% (2 tasks)" in _report(fixture_files)
+
+
+def test_report_cites_the_audited_release(fixture_files):
+    run = _run(fixture_files)
+    october = render(run, RELEASES["2026_10"], {}, [])
+    june = render(run, RELEASES["2026_06_26"], {}, [])
+    assert "@misc{aei-release-2026-10-v1.0," in october and "(release-2026-10, v1.0)" in october
+    assert "Cadences" not in october and "aeiv6" not in october
+    assert "@online{anthropic2026aeiv6," in june and "aei-release-2026-10" not in june
+    assert set(CITATIONS) == set(RELEASES)
+
+
+def test_row_without_split_is_not_called_missing(fixture_files):
+    set_task(fixture_files["claude_ai"], MAY, "2", None, None)  # leaves only the usage-share row
+    res, h = _head(fixture_files)
+    s = res.summary
+    assert not h.loc["2", "matched"] and h.loc["2", "row_published"]
+    assert not h.loc["3", "matched"] and not h.loc["3", "row_published"]
+    assert math.isnan(h.loc["2", "automation_share"]) and h.loc["2", "lean"] == "unmatched"
+    assert s["n_matched"] == 3 and s["n_unmatched_with_row"] == 1
+    assert s["mean_auto_share"] == pytest.approx(0.8)
+    assert {r["Task ID"]: r["row_published"] for r in s["unmatched"]} == {"2": True, "3": False}
+    report = _report(fixture_files)
+    lines = {line.split(" | ")[0]: line for line in report.splitlines() if line.startswith("| ")}
+    assert "row published without a split" in lines["| 2"]
+    assert "no published row" in lines["| 3"]
+    assert "no published cell" not in report and "without a published cell" not in report
+
+
+def test_row_with_only_other_metrics_counts_as_published(fixture_files):
+    set_task(fixture_files["claude_ai"], MAY, "2", None, None)
+    path = fixture_files["claude_ai"]
+    text = path.read_text()
+    old = "2026-05-01,2026-06-01,GLOBAL,global,onet,0,pct,0.5,node 2,2"
+    assert text.count(old) == 1
+    path.write_text(text.replace(old, old.replace(",pct,", ",collaboration_directive_pct,")))
+    _, h = _head(fixture_files)
+    assert h.loc["2", "row_published"] and not h.loc["2", "matched"]
+
+
+def test_tied_rank_is_reported(fixture_files):
+    res, _ = _head(fixture_files)
+    assert res.summary["occupation_level"]["claude_ai"]["n_tied_at_rank"] == 1
+    assert "tied" not in _report(fixture_files).split(f"## {SOC}")[1]
+
+    with open(fixture_files["claude_ai"], "a", newline="") as fh:
+        for node in ("99-0003.00", "99-0004.00"):
+            row = [MAY, "2026-06-01", "GLOBAL", "global", "soc_occupation", 0, "pct", 0.2, f"node {node}", node]
+            csv.writer(fh).writerow(row)
+    res, _ = _head(fixture_files)
+    occ = res.summary["occupation_level"]["claude_ai"]
+    assert (occ["usage_rank"], occ["n_tied_at_rank"], occ["n_ranked_occupations"]) == (2, 3, 4)
+    assert "rank 2 of 4 occupations (tied: 3 occupations share this rank)" in _report(fixture_files)
 
 
 def test_importance_weighting(fixture_files):

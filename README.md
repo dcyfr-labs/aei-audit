@@ -20,7 +20,8 @@ For each occupation it reports:
 - month-over-month drift between the two monthly snapshots in the release
 - the 1P API share, shown next to the `claude_ai` figures and never blended into them
 - Anthropic's own occupation-level split and usage rank, for comparison
-- every task with no published cell, listed as unmatched (never dropped, never zero)
+- every task with no published automation or augmentation value, listed as unmatched (never dropped,
+  never zero), saying whether it has a row without that split or no row at all
 - every matched task with one bucket missing and the other below 95%, listed as incomplete: its share
   is unknown, so it is left out of the means, drift and rankings
 
@@ -31,9 +32,9 @@ AI performs a task well on its own, and not career advice.
 
 - The counts are of **conversations matched to tasks**, not of workers. "Conversations matched
   to penetration-testing tasks" is accurate. "Penetration testers use Claude" is not.
-- A task with no published cell is unmatched. AEI suppresses cells below its aggregation
-  thresholds, so a gap means little observed usage or suppression, and the data cannot tell
-  which.
+- A task with no published automation or augmentation value is unmatched. AEI suppresses cells
+  below its aggregation thresholds, so a gap means little observed usage or suppression, and the
+  data cannot tell which.
 - Task IDs are matched exactly. There is no fuzzy matching of task text.
 - `claude_ai` (Claude chat and Cowork) and the 1P API are different populations. API traffic is
   mostly programmatic and reads as automation on almost every task, so the two are reported

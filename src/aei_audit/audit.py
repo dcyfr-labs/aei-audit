@@ -34,7 +34,7 @@ TASK_METRICS = {
 
 OUTPUT_COLUMNS = [
     "O*NET-SOC Code", "Title", "Task ID", "Task", "Task Type", "importance", "freq_cat_mean",
-    "source", "month", "matched", "usage_share_pct", "A", "U", "automation_share", "lean",
+    "source", "month", "matched", "row_published", "usage_share_pct", "A", "U", "automation_share", "lean",
     "low_count_flag", "incomplete", "ai_autonomy_mean", "human_only_time_mean", "human_with_ai_time_mean",
     "use_case_work_pct",
 ]  # fmt: skip
@@ -76,11 +76,15 @@ def load_aei(path: Path, source: str, *, chunksize: int = 2_000_000) -> pd.DataF
 
 
 def task_pivot(aei: pd.DataFrame) -> pd.DataFrame:
-    """One row per (source, month, Task ID) with the task metrics as columns."""
-    rows = aei[(aei.category_name == "onet") & aei.metric_id.isin(list(TASK_METRICS))]
-    piv = rows.pivot_table(
-        index=["source", "date_start", "node_external_id"], columns="metric_id", values="value"
-    ).reset_index()
+    """One row per published (source, month, Task ID) with the task metrics as columns.
+
+    A task published with none of those metrics keeps its row, so it can be told from an absent one.
+    """
+    keys = ["source", "date_start", "node_external_id"]
+    onet = aei[aei.category_name == "onet"]
+    rows = onet[onet.metric_id.isin(list(TASK_METRICS))]
+    piv = rows.pivot_table(index=keys, columns="metric_id", values="value").reset_index()
+    piv = onet[keys].dropna().drop_duplicates().merge(piv, on=keys, how="left")
     piv = piv.rename(columns=TASK_METRICS)
     for col in TASK_METRICS.values():
         if col not in piv.columns:
@@ -180,6 +184,8 @@ def occupation_split(aei: pd.DataFrame, soc: str, source: str, month: str) -> di
         "automation_share": round(float(share), 4) if share is not None else None,
         "usage_share_pct": _num(pct),
         "usage_rank": int(ranked[soc]) if soc in ranked.index else None,
+        # Published usage shares are rounded, so many occupations can share a rank (1 = not tied).
+        "n_tied_at_rank": int((ranked == ranked[soc]).sum()) if soc in ranked.index else None,
         "n_ranked_occupations": int(ranked.size),
     }
 
@@ -236,6 +242,7 @@ def audit_soc(
             p = piv[(piv.source == src) & (piv.date_start == mo)]
             mm = t.merge(p.drop(columns=["source", "date_start"]), left_on="Task ID",
                          right_on="node_external_id", how="left")  # fmt: skip
+            mm["row_published"] = mm.node_external_id.notna()
             mm["source"] = src
             mm["month"] = mo
             frames.append(mm)
@@ -267,6 +274,7 @@ def audit_soc(
         "n_matched": int(head.matched.sum()),
         "n_with_share": len(ranked),
         "n_incomplete": int(head.incomplete.sum()),
+        "n_unmatched_with_row": int((head.row_published & ~head.matched).sum()),
         "n_core": int((head["Task Type"] == "Core").sum()),
         "n_core_matched": int(((head["Task Type"] == "Core") & head.matched).sum()),
         "mean_auto_share": _round(matched.automation_share.mean()),
@@ -288,7 +296,7 @@ def audit_soc(
         "api_incomplete": _records(api_rows[api_rows.incomplete], incomplete_cols),
         "unmatched": _records(
             head[~head.matched].sort_values("importance", ascending=False),
-            ["Task ID", "Task", "Task Type", "importance"],
+            ["Task ID", "Task", "Task Type", "importance", "row_published"],
         ),
     }
     return SocResult(soc=soc, title=title, detail=detail, headline=head, summary=summary)
