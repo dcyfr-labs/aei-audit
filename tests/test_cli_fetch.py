@@ -92,7 +92,7 @@ def test_cli_end_to_end(fixture_files, tmp_path, monkeypatch):
     monkeypatch.setattr(fetch, "onet_path", lambda cache, name: fixture_files[name])
 
     out = tmp_path / "out"
-    assert cli.main(["--soc", SOC, "--out", str(out)]) == 0
+    assert cli.main(["--release", "2026_06_26", "--soc", SOC, "--out", str(out)]) == 0
     names = {p.name for p in out.iterdir()}
     assert names == {f"audit_{SOC}.csv", f"audit_{SOC}_may2026_headline.csv", "summary.json", "REPORT.md"}
 
@@ -106,3 +106,21 @@ def test_cli_end_to_end(fixture_files, tmp_path, monkeypatch):
                    "conversations matched to", "@online{anthropic2026aeiv6", "O\\*NET 31.0",
                    "Unmatched", "never blended"):  # fmt: skip
         assert phrase in report, phrase
+
+
+def test_v1_release_urls_and_default():
+    r = fetch.RELEASES["2026_10"]
+    assert r.folder == "v1.0"
+    assert (
+        r.url("claude_ai") == "https://huggingface.co/datasets/Anthropic/EconomicIndex/resolve/main/v1.0/claude_ai.csv"
+    )
+    assert fetch.DEFAULT_RELEASE == "2026_10"
+
+
+def test_chunked_load_matches_single_read(fixture_files):
+    from aei_audit.audit import load_aei
+
+    whole = load_aei(fixture_files["claude_ai"], "claude_ai")
+    chunked = load_aei(fixture_files["claude_ai"], "claude_ai", chunksize=3)
+    assert len(whole) > 0
+    assert whole.reset_index(drop=True).equals(chunked.reset_index(drop=True))

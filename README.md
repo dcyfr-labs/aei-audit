@@ -50,18 +50,18 @@ pipx install git+https://github.com/dcyfr-labs/aei-audit
 aei-audit --soc 15-1212 --soc 15-1299.05 --out aei-audit-out
 ```
 
-The first run downloads about 300 MB (AEI `claude_ai` and 1P API files, plus three O\*NET CSVs)
-into `~/.cache/aei-audit` (or `$XDG_CACHE_HOME/aei-audit`). Later runs read the cache and take a
+The first run downloads about 2.1 GB for the default release (AEI `claude_ai` and 1P API files,
+plus three O\*NET CSVs; about 300 MB with `--release 2026_06_26`) into `~/.cache/aei-audit` (or `$XDG_CACHE_HOME/aei-audit`). Later runs read the cache and take a
 couple of seconds. With no `--soc`, it audits four security and programming occupations as a
 demo.
 
 | Option | Meaning |
 |---|---|
 | `--soc CODE` | O\*NET-SOC code, repeatable. `15-1212` is read as `15-1212.00`. |
-| `--release KEY` | AEI release folder. Default `2026_06_26`. |
+| `--release KEY` | AEI release. Default `2026_10` (data through October 2026); `2026_06_26` also works. |
 | `--month YYYY-MM` | Headline month. Default: the latest in the release. |
 | `--compare-month YYYY-MM` | Drift baseline. Default: the month before the headline month. |
-| `--no-api` | Skip the 1P API file (saves about 77 MB). |
+| `--no-api` | Skip the 1P API file (saves 77 to 155 MB, by release). |
 | `--refresh` | Download again even if cached. |
 | `--write-filtered` | Also write the global level-0 AEI task rows used for the join. |
 | `--cache-dir PATH` | Cache location. |
@@ -98,8 +98,15 @@ reproducible, file-based output with every unmatched task listed.
 
 ## Supported releases
 
-`2026_06_26` (v6, monthly snapshots for April and May 2026). Earlier releases use a different
-schema and are refused with an explicit message rather than parsed wrongly.
+- `2026_10` (folder `v1.0`, snapshot 2026-12-01): monthly data from April 2024 through October 2026.
+  April and May 2026 were rebuilt, so they differ from the June release. From October 2026,
+  `claude_ai` samples chat and Cowork together. Its tasks are mapped with O\*NET 30.2 and joined here
+  by Task ID against O\*NET 31.0, so a task whose ID changed shows as unmatched. The `claude_ai`
+  file is about 1.9 GB and is read in chunks.
+- `2026_06_26` (v6, monthly snapshots for April and May 2026).
+
+Earlier releases use a different schema and are refused with an explicit message rather than
+parsed wrongly.
 
 ## Development
 

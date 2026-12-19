@@ -84,6 +84,8 @@ def render(run: AuditRun, release: Release, manifest: dict, files: list[str]) ->
       f"(CC BY 4.0). Months in this release: {', '.join(m[:7] for m in run.months_available)}.")  # fmt: skip
     w(f"- **O\\*NET {ONET_VERSION} Database**, {ONET_DATABASE_URL}: task statements, task ratings "
       "(Importance, Frequency) and occupation titles.")  # fmt: skip
+    if release.note:
+        w(f"- **About this release:** {release.note}")
     w("")
     w("| File | Bytes | SHA-256 |")
     w("|---|---:|---|")

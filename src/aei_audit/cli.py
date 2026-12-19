@@ -38,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--soc", action="append", type=_soc, metavar="CODE",
                    help="O*NET-SOC code, repeatable (default: "
                         + ", ".join(DEFAULT_SOCS) + ")")  # fmt: skip
-    p.add_argument("--release", default="2026_06_26", help="AEI release key (default: %(default)s)")
+    p.add_argument("--release", default=fetch.DEFAULT_RELEASE, help="AEI release key (default: %(default)s)")
     p.add_argument("--month", help="headline month YYYY-MM (default: latest in the release)")
     p.add_argument("--compare-month", help="drift baseline YYYY-MM (default: the month before --month)")
     p.add_argument("--out", type=Path, default=Path("aei-audit-out"), help="output directory (default: %(default)s)")

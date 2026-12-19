@@ -32,16 +32,36 @@ class Release:
     report_title: str
     report_url: str
     files: dict[str, str]  # source -> path inside the release folder
+    folder_name: str | None = None  # set when the folder is not named release_<key>
+    note: str | None = None  # caveat printed in REPORT.md
 
     @property
     def folder(self) -> str:
-        return f"release_{self.key}"
+        return self.folder_name or f"release_{self.key}"
 
     def url(self, source: str) -> str:
         return f"{AEI_RESOLVE_BASE}/{self.folder}/{self.files[source]}"
 
 
 RELEASES: dict[str, Release] = {
+    "2026_10": Release(
+        key="2026_10",
+        date="2026-12-01",
+        report_title="Anthropic Economic Index: release-2026-10 (v1.0)",
+        report_url=f"{AEI_DATASET_URL}/blob/main/v1.0/README.md",
+        files={
+            "claude_ai": "claude_ai.csv",
+            "1p_api": "1p_api.csv",
+            "documentation": "README.md",
+        },
+        folder_name="v1.0",
+        note=(
+            "Monthly data through October 2026. April and May 2026 were rebuilt in this release, so they "
+            "differ from the June 2026 release. From October 2026, `claude_ai` samples chat and Cowork "
+            "together. The release maps tasks with O*NET 30.2; this tool joins by Task ID against O*NET "
+            "31.0, so a task whose ID changed between versions shows as unmatched."
+        ),
+    ),
     "2026_06_26": Release(
         key="2026_06_26",
         date="2026-06-26",
@@ -57,6 +77,8 @@ RELEASES: dict[str, Release] = {
 
 # Earlier releases exist on Hugging Face but use different file names and columns. They are
 # listed so the CLI can say so plainly instead of failing on a missing file.
+DEFAULT_RELEASE = "2026_10"
+
 KNOWN_UNSUPPORTED_RELEASES = (
     "2026_03_24",
     "2026_01_15",

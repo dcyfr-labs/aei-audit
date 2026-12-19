@@ -43,16 +43,29 @@ TOP_N = 5
 # --------------------------------------------------------------------------- loading
 
 
-def load_aei(path: Path, source: str) -> pd.DataFrame:
-    """Global rows only: O*NET tasks (level 0) and SOC occupations (level 0)."""
-    df = pd.read_csv(
+def load_aei(path: Path, source: str, *, chunksize: int = 2_000_000) -> pd.DataFrame:
+    """Global rows only: O*NET tasks (level 0) and SOC occupations (level 0).
+
+    Read in chunks so the multi-gigabyte ``claude_ai`` file of newer releases never sits in memory whole.
+    """
+    reader = pd.read_csv(
         path,
         dtype={"node_external_id": str, "date_start": str, "geo_id": str, "category_name": str},
         usecols=["date_start", "geo_id", "category_name", "hierarchy_level", "metric_id", "value",
                  "node_name", "node_external_id"],
+        chunksize=chunksize,
     )  # fmt: skip
-    keep = (df.geo_id == "GLOBAL") & (df.hierarchy_level == 0) & df.category_name.isin(["onet", "soc_occupation"])
-    df = df.loc[keep].copy()
+    parts = []
+    for chunk in reader:
+        keep = (
+            (chunk.geo_id == "GLOBAL")
+            & (pd.to_numeric(chunk.hierarchy_level, errors="coerce") == 0)
+            & chunk.category_name.isin(["onet", "soc_occupation"])
+        )
+        parts.append(chunk.loc[keep])
+    df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+    df["hierarchy_level"] = 0
+    df["date_start"] = df["date_start"].str[:10]
     df["source"] = source
     return df
 
