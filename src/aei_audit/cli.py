@@ -45,7 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--cache-dir", type=Path, default=None, help=f"download cache (default: {fetch.default_cache_dir()})"
     )
-    p.add_argument("--no-api", action="store_true", help="skip the 1P API file (77 MB)")
+    p.add_argument("--no-api", action="store_true", help="skip the 1P API file (77 to 155 MB, by release)")
     p.add_argument("--refresh", action="store_true", help="re-download cached files")
     p.add_argument("--write-filtered", action="store_true",
                    help="also write the filtered global O*NET level-0 AEI rows (large)")  # fmt: skip

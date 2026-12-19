@@ -9,7 +9,8 @@ not open a public GitHub issue for a security report.
 
 | Version | Supported |
 |---|---|
-| 0.1.x | Yes |
+| 0.2.x | Yes |
+| 0.1.x | No |
 
 ## What the tool does on your machine
 

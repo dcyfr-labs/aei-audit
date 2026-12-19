@@ -123,6 +123,9 @@ run).
 
 ## Sources and citation
 
+**Anthropic Economic Index**, release `release-2026-10` (v1.0, snapshot 2026-12-01), data through
+2026-10-31. Documentation: <https://huggingface.co/datasets/Anthropic/EconomicIndex/blob/main/v1.0/README.md>.
+
 **Anthropic Economic Index**, release `2026_06_26`, published 2026-06-26.
 Dataset: <https://huggingface.co/datasets/Anthropic/EconomicIndex>.
 Report: <https://www.anthropic.com/research/economic-index-june-2026-report>.
